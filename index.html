@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SDGs不塑永續 -淨灘</title>
+  <style>
+    :root{
+      --sky1:#bde6ff; --sky2:#6ec1ff; --sand:#f6e2b3; --text:#1f2937; --accent:#0ea5e9;
+      --shadow:0 10px 30px rgba(0,0,0,.18);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0}
+    body{
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Noto Sans, Arial;
+      color:var(--text);
+      overflow:hidden;
+      background: linear-gradient(180deg, var(--sky1) 0 45%, var(--sky2) 45% 57%, var(--sand) 57% 100%);
+    }
+    header{position:fixed;left:20px;top:14px;font-weight:900;font-size:clamp(18px,2.6vw,32px);z-index:30}
+    .hud{position:fixed;right:20px;top:14px;z-index:30}
+    .panel{background:rgba(255,255,255,.9);border:1px solid rgba(0,0,0,.08);backdrop-filter:saturate(140%) blur(6px);padding:.6rem .8rem;border-radius:14px;box-shadow:var(--shadow)}
+
+    #game{position:relative;width:100vw;height:100vh;overflow:hidden}
+
+    /* Emoji 裝飾：雲、小鳥、飛機、樹（全部用 Emoji，保證可愛且一致） */
+    .decor{position:absolute;pointer-events:none;user-select:none;filter: drop-shadow(0 2px 3px rgba(0,0,0,.15));}
+    .decor span{display:block}
+
+    .trash{position:absolute;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;transform-origin:center;transition:transform .15s ease, opacity .2s ease}
+    .trash:hover{transform:scale(1.08) rotate(var(--rot));}
+
+    #combo{position:fixed;left:50%;top:18%;transform:translateX(-50%);font-size:42px;font-weight:900;color:#ff5252;text-shadow:0 2px 10px rgba(0,0,0,.25);opacity:0;transition:opacity .25s ease;z-index:35}
+
+    #done{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:40}
+    .card{background:#fff;border-radius:20px;box-shadow:var(--shadow);padding:28px 24px;max-width:520px;margin:20px}
+    .card h2{margin:0 0 10px;font-size:1.8rem}
+    .actions{display:flex;gap:10px;margin-top:14px}
+    .btn{appearance:none;border:none;border-radius:12px;padding:.7rem 1rem;font-weight:700;cursor:pointer}
+    .btn.primary{background:var(--accent);color:#fff}
+    .btn.secondary{background:#e5e7eb}
+  </style>
+</head>
+<body>
+  <header>SDGs不塑永續 -淨灘</header>
+  <div class="hud">
+    <div class="panel"><strong>分數：<span id="score">0</span></strong>　已撿：<span id="picked">0</span>/<span id="total">50</span></div>
+  </div>
+
+  <div id="game"></div>
+  <div id="combo">Combo x2!</div>
+
+  <div id="done" role="dialog" aria-modal="true" aria-label="完成視窗">
+    <div class="card">
+      <h2>任務成功！</h2>
+      <p>太棒了！你已清除本關所有海灘垃圾，守護海洋生態～</p>
+      <div class="actions">
+        <button id="restart" class="btn secondary">再玩一次</button>
+        <button id="next" class="btn primary">前往下一關 ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 叮咚音效（示範用外部音源） -->
+  <audio id="ding" preload="auto" src="https://cdn.pixabay.com/audio/2022/03/15/audio_6fbc6de02c.mp3"></audio>
+
+  <script>
+  (function(){
+    const TOTAL = 50;
+    const TRASH_EMOJI = ['🧴','📦','🛍','🧊','🥤','🌊']; // 保特瓶、紙類/餐盒、塑膠袋、保麗龍、飲料杯、漂流垃圾
+
+    let level=1, total=TOTAL, picked=0, score=0;
+    let combo=0, lastClickAt=0, comboTimeout=null;
+
+    const game = document.getElementById('game');
+    const scoreEl = document.getElementById('score');
+    const pickedEl = document.getElementById('picked');
+    const totalEl = document.getElementById('total');
+    const done = document.getElementById('done');
+    const btnRestart = document.getElementById('restart');
+    const btnNext = document.getElementById('next');
+    const comboEl = document.getElementById('combo');
+    const ding = document.getElementById('ding');
+
+    let bodies=[]; let rafId=null;
+
+    function rand(min,max){return Math.random()*(max-min)+min}
+    function choice(arr){return arr[Math.floor(Math.random()*arr.length)]}
+
+    function pointsBySize(px){ if(px>=56) return 20; if(px>=40) return 10; return 5; }
+
+    // ====== Emoji 天空/樹 ======
+    function spawnSky(){
+      game.querySelectorAll('.decor').forEach(n=>n.remove());
+      // 雲 ☁️
+      for(let i=0;i<6;i++){
+        const el = document.createElement('div'); el.className='decor';
+        el.style.left = rand(0,100)+'%'; el.style.top = rand(3,30)+'%';
+        const span=document.createElement('span'); span.textContent='☁️'; span.style.fontSize = rand(36,72)+'px';
+        el.appendChild(span); game.appendChild(el);
+        drift(el, rand(10,30));
+      }
+      // 小鳥 🐦
+      for(let i=0;i<4;i++){
+        const el = document.createElement('div'); el.className='decor';
+        el.style.left = rand(0,100)+'%'; el.style.top = rand(8,28)+'%';
+        const span=document.createElement('span'); span.textContent='🐦'; span.style.fontSize = rand(28,42)+'px';
+        el.appendChild(span); game.appendChild(el);
+        drift(el, rand(25,40));
+      }
+      // 飛機 ✈️ 循環飛行
+      const plane = document.createElement('div'); plane.className='decor'; plane.style.left='-140px'; plane.style.top='12%';
+      const s=document.createElement('span'); s.textContent='✈️'; s.style.fontSize='56px'; plane.appendChild(s); game.appendChild(plane);
+      let x=-160; (function fly(){ x+=2; plane.style.left=x+'px'; if(x<window.innerWidth+160) requestAnimationFrame(fly); else {x=-160; requestAnimationFrame(fly);} })();
+      // 樹 🌳
+      const tree = document.createElement('div'); tree.className='decor'; tree.style.left='22px'; tree.style.bottom='6px';
+      const tspan=document.createElement('span'); tspan.textContent='🌳'; tspan.style.fontSize='110px'; tree.appendChild(tspan); game.appendChild(tree);
+    }
+
+    // 緩慢水平漂移
+    function drift(el, speed){
+      let x = el.offsetLeft;
+      function move(){ x += (speed/60); if(x>window.innerWidth+40) x=-40; el.style.left = x+'px'; requestAnimationFrame(move); }
+      requestAnimationFrame(move);
+    }
+
+    function spawnTrash(n){
+      cancelAnimationFrame(rafId); bodies=[]; total=n; picked=0; score=0; combo=0; updateHud();
+      game.querySelectorAll('.trash').forEach(t=>t.remove());
+
+      const rect = game.getBoundingClientRect(); const minY = rect.height*0.57; // 下半部（沙灘）
+
+      for(let i=0;i<n;i++){
+        const px = Math.round(rand(28,64)); const rot = Math.round(rand(-160,160));
+        const x = Math.max(8, Math.min(rect.width-px-8, rand(0,rect.width-px)));
+        const targetY = Math.max(minY, Math.min(rect.height-px-6, rand(minY, rect.height-px)));
+        const startY = rand(-160,-40);
+
+        const el = document.createElement('div'); el.className='trash'; el.style.width=px+'px'; el.style.height=px+'px';
+        el.style.left=x+'px'; el.style.top=startY+'px'; el.style.setProperty('--rot', rot+'deg'); el.style.transform=`rotate(${rot}deg)`;
+        el.setAttribute('aria-label', `垃圾，積分 ${pointsBySize(px)}`);
+        el.dataset.points = String(pointsBySize(px));
+        const span=document.createElement('span'); span.textContent = choice(TRASH_EMOJI); span.style.fontSize = px+'px'; el.appendChild(span);
+        el.addEventListener('click', ()=> collect(el), {once:true}); game.appendChild(el);
+        bodies.push({el,y:startY,x,vy:rand(1,3),ay:0.65,targetY,settled:false});
+      }
+      tick();
+    }
+
+    function tick(){
+      let allSettled=true; for(const b of bodies){ if(b.settled) continue; b.vy=Math.min(b.vy+b.ay,18); b.y+=b.vy;
+        if(b.y>=b.targetY){ b.y=b.targetY; if(b.vy>3){ b.vy=-b.vy*0.25; } else { b.vy=0; b.ay=0; b.settled=true; } }
+        b.el.style.top=b.y+'px'; if(!b.settled) allSettled=false; }
+      if(!allSettled){ rafId=requestAnimationFrame(tick); }
+    }
+
+    function collect(el){
+      try{ ding.currentTime=0; ding.play(); }catch(e){}
+      const pts = Number(el.dataset.points||0); const now=performance.now();
+      // Combo：700ms 內連擊
+      if(now-lastClickAt<=700){ combo++; } else { combo=1; }
+      lastClickAt=now; showCombo(combo);
+
+      score+=pts; picked+=1; updateHud();
+      el.style.transition='transform .25s ease, opacity .25s ease'; el.style.transform+=" scale(.1)"; el.style.opacity='0';
+      setTimeout(()=>{ el.remove(); checkDone(); }, 220);
+
+      if(comboTimeout) clearTimeout(comboTimeout);
+      comboTimeout = setTimeout(()=>{ combo=0; comboEl.style.opacity=0; }, 800);
+    }
+
+    function showCombo(n){ if(n<=1) return; comboEl.textContent = `Combo x${n}!`; comboEl.style.opacity=1; }
+
+    function updateHud(){ scoreEl.textContent=score; pickedEl.textContent=picked; totalEl.textContent=total; }
+    function checkDone(){ if(picked>=total){ done.style.display='flex'; } }
+
+    function start(levelNum){ level=levelNum||1; done.style.display='none'; spawnSky(); spawnTrash(TOTAL+(level-1)*10); }
+
+    document.getElementById('restart').addEventListener('click', ()=> start(1));
+    document.getElementById('next').addEventListener('click', ()=> start(level+1));
+
+    window.addEventListener('load', ()=> start(1));
+  })();
+  </script>
+</body>
+</html>
